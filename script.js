@@ -1,4 +1,4 @@
-import { toCyrillic, toLatin } from "./cyrillic-to-latin.js";
+import { toCyrillic, toLatin, CYRILLIC_WORD } from "./cyrillic-to-latin.js";
 
 const TITLE_CYRILLIC = "Cyrillic";
 const TITLE_LATIN = "Latin";
@@ -47,7 +47,7 @@ function setLocalStorageLatinKiril(isLatinCyrillic) {
   const textFromQueryParam = params.text;
 
   const text = document.getElementById("text");
-  text.value = textFromQueryParam;
+  text.value = textFromQueryParam ?? "";
   convert(text.value);
 })();
 
@@ -62,20 +62,9 @@ function convert(
       return;
     }
 
-    let latinLettersCount = 0;
-    let cyrillicLettersCount = 0;
-    for (let i = 0; i < text.length; i++) {
-      const code = text.charCodeAt(i);
-      if ((code >= 65 && code < 91) || (code >= 97 && code < 123)) {
-        latinLettersCount++;
-        continue;
-      }
-
-      if (code >= 1040 && code < 1103) {
-        cyrillicLettersCount++;
-        continue;
-      }
-    }
+    const latinLettersCount = (text.match(/[A-Za-z]/g) || []).length;
+    const cyrillicLettersCount = (text.match(CYRILLIC_WORD) || []).join("")
+      .length;
 
     if (cyrillicLettersCount > latinLettersCount && cyrillicLettersCount >= 3) {
       if (isLatinCyrillic()) {
@@ -117,6 +106,8 @@ function copyToClipboard(element) {
 function changeSwitcher(latinToKiril) {
   const from = document.getElementById("from");
   const to = document.getElementById("to");
+  const text = document.getElementById("text");
+  const convertedText = document.getElementById("convertedText");
 
   if (latinToKiril) {
     from.innerText = TITLE_LATIN;
