@@ -1,6 +1,37 @@
 // ============================================================
 //  O'zbek lotin ↔ kirill transliteratsiyasi
+//  Bir xil kod: kirilchaga bot (src/transliterate.js) — o'zgartirsangiz, ikkalasini ham yangilang
 // ============================================================
+
+import { LATIN_TO_CYRILLIC, CYRILLIC_TO_LATIN } from "./exceptions.js";
+
+// ── Istisno so'zlar ────────────────────────────────────────
+function compileExceptions(list) {
+  return list
+    .map(([from, to, strict]) => ({ from, to, strict: !!strict }))
+    .sort((a, b) => b.from.length - a.from.length);
+}
+
+// So'z boshiga mos keladigan istisnoni qaytaradi (yoki null).
+function findException(lower, list, vowels) {
+  for (const e of list) {
+    if (!lower.startsWith(e.from)) continue;
+    const next = lower[e.from.length];
+    if (e.strict && next && vowels.has(next)) continue;
+    return e;
+  }
+  return null;
+}
+
+// Asl o'zakning katta-kichik harfini o'girilgan o'zakka ko'chiradi.
+function applyCase(source, target) {
+  const hasLetters = source.toLowerCase() !== source.toUpperCase();
+  if (hasLetters && source.length > 1 && source === source.toUpperCase()) {
+    return target.toUpperCase(); // OKTABR → ОКТЯБРЬ
+  }
+  if (source[0] !== source[0].toLowerCase()) return upperFirst(target); // Oktabr → Октябрь
+  return target;
+}
 
 // ── Lotin → Kirill ─────────────────────────────────────────
 const L2C_SINGLE = {
@@ -16,6 +47,8 @@ const LATIN_VOWELS = new Set(["a", "e", "i", "o", "u"]);
 // "ts" faqat o'zlashma so'zlarda ц bo'ladi (tsirk, stantsiya, kontsert, protsent).
 // Qolgan holatlarda т+с: ketsa → кетса, aytsin → айтсин.
 const TS_AS_TSE = /^(iya|ion|ent|ert)/;
+const LATIN_CONSONANT = /[bcdfghjklmnpqrstvxz]/;
+const L2C_EXCEPTIONS = compileExceptions(LATIN_TO_CYRILLIC);
 
 function upperFirst(s) {
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -25,6 +58,13 @@ function latinWordToCyrillic(word) {
   const lower = word.toLowerCase();
   let out = "";
   let i = 0;
+
+  const ex = findException(lower, L2C_EXCEPTIONS, LATIN_VOWELS);
+  if (ex) {
+    out = applyCase(word.slice(0, ex.from.length), ex.to);
+    i = ex.from.length;
+  }
+
   while (i < word.length) {
     const c = lower[i];
     const isUpper = word[i] !== c;
@@ -39,6 +79,11 @@ function latinWordToCyrillic(word) {
       len = 2;
     } else if (pair === "ts" && (i === 0 || TS_AS_TSE.test(lower.slice(i + 2)))) {
       cyr = "ц";
+      len = 2;
+    } else if (c === "s" && "kn".includes(lower[i - 1] || "-") && lower.startsWith("iya", i + 1)) {
+      cyr = "ц"; // stansiya → станция, funksiya → функция (pensiya — istisno)
+    } else if (pair === "ye" && lower[i + 2] === "v" && LATIN_CONSONANT.test(lower[i - 1] || "")) {
+      cyr = "ье"; // Vasilyev → Васильев, Solovyev → Соловьев
       len = 2;
     } else if (L2C_DIGRAPH[pair] && lower[i + 2] !== "'") {
       // "yo'q" → йўқ (yo emas, y + o')
@@ -87,10 +132,20 @@ function isCyrUpper(ch) {
   return !!ch && ch !== ch.toLowerCase();
 }
 
+const C2L_EXCEPTIONS = compileExceptions(CYRILLIC_TO_LATIN);
+
 function cyrillicWordToLatin(word) {
   const lower = word.toLowerCase();
   let out = "";
-  for (let i = 0; i < word.length; i++) {
+  let start = 0;
+
+  const ex = findException(lower, C2L_EXCEPTIONS, CYR_VOWELS);
+  if (ex) {
+    out = applyCase(word.slice(0, ex.from.length), ex.to);
+    start = ex.from.length;
+  }
+
+  for (let i = start; i < word.length; i++) {
     const c = lower[i];
     const prev = lower[i - 1];
     let lat = C2L[c];
@@ -103,6 +158,8 @@ function cyrillicWordToLatin(word) {
       lat = "ye"; // ер → yer, поезд → poyezd
     } else if (c === "ъ" && "еёюя".includes(lower[i + 1] || "-")) {
       lat = ""; // объект → obyekt
+    } else if (c === "ь" && lower[i + 1] === "о") {
+      lat = "y"; // павильон → pavilyon, бульон → bulyon
     } else if (c === "ц" && (i === 0 || !CYR_VOWELS.has(prev))) {
       lat = "s"; // цирк → sirk, станция → stansiya; лекин милиция → militsiya
     }
@@ -120,4 +177,12 @@ function cyrillicWordToLatin(word) {
 export function toLatin(text) {
   if (!text) return text;
   return text.replace(CYRILLIC_WORD, cyrillicWordToLatin);
+}
+
+// ── Yo'nalishni avtomatik aniqlash ─────────────────────────
+// Matnda kirill harflari ko'p bo'lsa → lotinga, aks holda → kirillga.
+export function isMostlyCyrillic(text) {
+  const latin = (text.match(/[A-Za-z]/g) || []).length;
+  const cyrillic = (text.match(CYRILLIC_WORD) || []).join("").length;
+  return cyrillic > latin;
 }
